@@ -623,7 +623,6 @@ export const processAndSavePayrollForPeriod = async ({
     }
 };
 
-
 export const getPayrollPeriodSummary = async (payrollPeriodId) => {
     if (
         payrollPeriodId === undefined ||
@@ -736,7 +735,6 @@ export const getPayrollPeriodSummary = async (payrollPeriodId) => {
         employees,
     };
 };
-
 
 export const getPayrollItemsByEmployee = async ( payrollPeriodId, payrollEmployeeId ) => {
     if (

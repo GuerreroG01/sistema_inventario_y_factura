@@ -1,13 +1,17 @@
+import { Op, Sequelize } from "sequelize";
 import { getActiveEmployeesInPeriod } from "../Employee/EmployeeService.js";
 import { getCurrentSalaryByEmployeeId, getMonthlySalary } from "../Employee/SalaryService.js";
 import { getActivePayrollRulesInPeriod } from "./PayrollRuleService.js";
 import { getActiveEmploymentsInPeriod } from "../Employee/EmploymentService.js";
 import { calculateIR } from "../Employee/NicaraguaPayrollDeductionService.js";
+import BenefitRule from "../../../models/Worksheet/Benefits/BenefitRule.js";
+import EmployeeBenefit from "../../../models/Worksheet/Benefits/EmployeeBenefits.js";
+import EmployeeBenefitTransaction from "../../../models/Worksheet/Benefits/EmployeeBenefitTransaction.js";
 
 //Orquestador principal de cálculo de nómina
-export const calculatePayrollForPeriod = async ({
+export const calculatePayrollForPeriod = async ({ 
     businessId, startDate, endDate, branchId = null
-} = {}) => {
+ } = {}) => {
     if (!businessId) {
         throw new Error("business_id_required");
     }
@@ -38,7 +42,6 @@ export const calculatePayrollForPeriod = async ({
         };
     }
 
-    // Relaciona cada empleado con su employment_id.
     const employmentByEmployeeId = new Map();
 
     for (const employment of employments) {
@@ -54,6 +57,14 @@ export const calculatePayrollForPeriod = async ({
         endDate,
         branchId,
     });
+
+    const benefitsPaidByEmployee =
+        await getEmployeeBenefitsPaidInPeriod({
+            employeeIds,
+            businessId,
+            startDate,
+            endDate,
+        });
 
     const results = [];
 
@@ -81,25 +92,60 @@ export const calculatePayrollForPeriod = async ({
                 grossSalary,
                 payrollRules
             );
+            const employeeBenefits =
+                benefitsPaidByEmployee.get(
+                    Number(employeeId)
+                ) || [];
+
+            const benefitItems = employeeBenefits.map(benefit => ({
+                payroll_rule_id: benefit.payroll_rule_id,
+                concept: benefit.concept,
+                type: "EARNING",
+                amount: Number(benefit.amount),
+                calculation_base: null,
+                applied_percentage: null,
+                description: benefit.description,
+                employee_benefit_id: benefit.employee_benefit_id,
+                benefit_rule_id: benefit.benefit_rule_id,
+                benefit_type: benefit.benefit_type,
+                benefit_transaction_ids:
+                    benefit.benefit_transaction_ids,
+                transaction_dates: benefit.transaction_dates,
+            }));
+
+            const benefitsTotal = benefitItems.reduce(
+                (total, item) => total + Number(item.amount),
+                0
+            );
+
+            const totalEarnings = calculation.totalEarnings + benefitsTotal;
+            const totalDeductions = calculation.totalDeductions;
+
+            const netSalary = grossSalary + totalEarnings - totalDeductions;
+
+            const allItems = [
+                ...calculation.items,
+                ...benefitItems,
+            ];
 
             results.push({
                 employee_id: employeeId,
                 employment_id: employmentId,
                 gross_salary: Number(grossSalary.toFixed(2)),
                 total_earnings: Number(
-                    calculation.totalEarnings.toFixed(2)
+                    totalEarnings.toFixed(2)
                 ),
                 total_deductions: Number(
-                    calculation.totalDeductions.toFixed(2)
+                    totalDeductions.toFixed(2)
                 ),
                 net_salary: Number(
-                    calculation.netSalary.toFixed(2)
+                    netSalary.toFixed(2)
                 ),
                 employer_cost: Number(
                     calculation.employerCost.toFixed(2)
                 ),
                 status: "CALCULATED",
-                items: calculation.items,
+                items: allItems,
             });
         } catch (error) {
             results.push({
@@ -368,3 +414,216 @@ const calculateProgressive = (tiers, amount) => {
         base: amount,
     };
 };
+
+export const getEmployeeBenefitsPaidInPeriod = async ({
+    employeeIds,
+    businessId,
+    startDate,
+    endDate,
+}) => {
+    if (!employeeIds?.length) {
+        return new Map();
+    }
+
+    if (!businessId || !startDate || !endDate) {
+        throw new Error("business_id_start_date_end_date_required");
+    }
+
+    // 1. Obtener beneficios monetarios de los empleados.
+    const benefits = await EmployeeBenefit.findAll({
+        where: {
+            employee_id: {
+                [Op.in]: employeeIds,
+            },
+            business_id: businessId,
+            unit: "CURRENCY",
+        },
+        attributes: [
+            "id",
+            "employee_id",
+            "benefit_rule_id",
+            "type",
+            "benefit_mode",
+            "unit",
+        ],
+        include: [
+            {
+                model: BenefitRule,
+                as: "rule",
+                attributes: [
+                    "id",
+                    "name",
+                    "type",
+                    "unit",
+                ],
+                required: false,
+            },
+        ],
+    });
+
+    if (!benefits.length) {
+        return new Map();
+    }
+
+    // 2. Indexar beneficios por ID.
+    const benefitById = new Map(
+        benefits.map((benefit) => [
+            Number(benefit.id),
+            benefit,
+        ])
+    );
+
+    const benefitIds = benefits.map((benefit) => benefit.id);
+
+    // 3. Obtener movimientos del período.
+    const transactions = await EmployeeBenefitTransaction.findAll({
+        where: {
+            employee_benefit_id: {
+                [Op.in]: benefitIds,
+            },
+            transaction_type: {
+                [Op.in]: ["USAGE", "PAYMENT"],
+            },
+            date: {
+                [Op.between]: [startDate, endDate],
+            },
+        },
+        attributes: [
+            "id",
+            "employee_benefit_id",
+            "transaction_type",
+            "amount",
+            "date",
+            "description",
+        ],
+        order: [
+            ["date", "ASC"],
+            ["id", "ASC"],
+        ],
+        raw: true,
+    });
+
+    // 4. Identificar transacciones que fueron revertidas.
+    let validTransactions = transactions;
+
+    if (transactions.length > 0) {
+        const transactionIds = transactions.map(tx => tx.id);
+
+        const reversals = await EmployeeBenefitTransaction.findAll({
+            where: {
+                reverses_transaction_id: {
+                    [Op.in]: transactionIds,
+                },
+                transaction_type: "REVERSAL",
+            },
+            attributes: [
+                "reverses_transaction_id",
+            ],
+            raw: true,
+        });
+
+        const reversedTransactionIds = new Set(
+            reversals.map(tx => Number(tx.reverses_transaction_id))
+        );
+
+        // Excluir movimientos que tienen una reversión.
+        validTransactions = transactions.filter(
+            tx => !reversedTransactionIds.has(Number(tx.id))
+        );
+    }
+
+    // 4. Agrupar por empleado y beneficio.
+    const benefitsByEmployee = new Map();
+
+    for (const tx of validTransactions) {
+        const benefit = benefitById.get(
+            Number(tx.employee_benefit_id)
+        );
+
+        if (!benefit) continue;
+
+        const amount = Math.abs(Number(tx.amount));
+
+        if (!Number.isFinite(amount) || amount <= 0) {
+            continue;
+        }
+
+        const employeeId = Number(benefit.employee_id);
+        const benefitId = Number(benefit.id);
+
+        if (!benefitsByEmployee.has(employeeId)) {
+            benefitsByEmployee.set(employeeId, new Map());
+        }
+
+        const employeeBenefits = benefitsByEmployee.get(employeeId);
+
+        // Identificar si ya existe ese beneficio.
+        if (!employeeBenefits.has(benefitId)) {
+            const concept =
+                benefit.rule?.name ||
+                benefit.type.replaceAll("_", " ");
+
+            employeeBenefits.set(benefitId, {
+                employee_benefit_id: benefit.id,
+                benefit_rule_id: benefit.benefit_rule_id,
+                benefit_type: benefit.type,
+
+                payroll_rule_id: null,
+                concept,
+                type: "EARNING",
+
+                amount: 0,
+
+                calculation_base: null,
+                applied_percentage: null,
+
+                description: null,
+
+                // Trazabilidad de los movimientos.
+                benefit_transaction_ids: [],
+                transaction_dates: [],
+            });
+        }
+
+        const item = employeeBenefits.get(benefitId);
+
+        // Sumar importes.
+        item.amount += amount;
+
+        // Conservar IDs de las transacciones.
+        item.benefit_transaction_ids.push(tx.id);
+
+        // Conservar fechas.
+        item.transaction_dates.push(tx.date);
+
+        // Conservar descripciones.
+        if (tx.description) {
+            item.description = item.description
+                ? `${item.description}; ${tx.description}`
+                : tx.description;
+        }
+    }
+
+    // 5. Convertir los Map internos en arreglos.
+    const result = new Map();
+
+    for (const [employeeId, employeeBenefits] of benefitsByEmployee) {
+        const items = Array.from(employeeBenefits.values());
+
+        result.set(
+            employeeId,
+            items.map((item) => ({
+                ...item,
+                amount: Number(item.amount.toFixed(2)),
+            }))
+        );
+    }
+
+    return result;
+};
+/*Hay que ver si la respuesta se adapta al modelo PayrollItem pero también hay que ver si la 
+respuesta es correcta sobre todo en los beneficios que han sido revertidos para que no sean tomados 
+en cuenta y solamente se registre los que no han sido revertidos pero también unifique pagos sobre un
+mismo beneficio en caso de haberlos, por ejemplo si el pago del aguinaldo se hizo en partes dentro del 
+mismo periodo lo correcto es sumarlo y convertirlo en un solo item y si hay que poner fecha que se ponga
+la fecha del último pago registrado para no tener tantos items de un solo beneficio.*/
