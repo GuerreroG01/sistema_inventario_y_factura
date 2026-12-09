@@ -37,98 +37,64 @@ export const calculateIndemnificationDays = (startDate, endDate) => {
     const FIRST_YEARS_RATE = 30;
     const ADDITIONAL_YEARS_RATE = 20;
 
+    const start = new Date(`${startDate}T00:00:00.000Z`);
+    const end = new Date(`${endDate}T00:00:00.000Z`);
+
+    const getDaysInMonth = (year, month) =>
+        new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+
     let accumulatedDays = 0;
-    let currentDate = new Date(`${startDate}T00:00:00.000Z`);
-    const finalDate = new Date(`${endDate}T00:00:00.000Z`);
+    let cursor = new Date(start);
 
-    const getDaysInMonth = (year, month) => {
-        return new Date(
-            Date.UTC(year, month + 1, 0)
-        ).getUTCDate();
-    };
+    while (cursor <= end) {
+        const year = cursor.getUTCFullYear();
+        const month = cursor.getUTCMonth();
 
-    const addCalendarMonths = (date, months) => {
-        const year = date.getUTCFullYear();
-        const month = date.getUTCMonth();
-        const day = date.getUTCDate();
-
-        const targetMonth = month + months;
-        const targetYear = year + Math.floor(targetMonth / 12);
-        const normalizedMonth = targetMonth % 12;
-
-        const lastDay = getDaysInMonth(
-            targetYear,
-            normalizedMonth
-        );
-
-        return new Date(Date.UTC(
-            targetYear,
-            normalizedMonth,
-            Math.min(day, lastDay)
+        // Último día del mes calendario, inclusive.
+        const monthEnd = new Date(Date.UTC(
+            year,
+            month + 1,
+            0
         ));
-    };
 
-    const addCalendarYears = (date, years) => {
-        return addCalendarMonths(date, years * 12);
-    };
+        const segmentEnd =
+            monthEnd < end ? monthEnd : end;
 
-    const daysBetween = (start, end) => {
-        return Math.round(
-            (end.getTime() - start.getTime()) / 86400000
-        );
-    };
-
-    while (currentDate < finalDate) {
-        const workedDaysTotal = daysBetween(
-            new Date(`${startDate}T00:00:00.000Z`),
-            currentDate
-        );
-
-        const serviceYear = Math.floor(
-            workedDaysTotal / 365.2425
+        // Incluir tanto el primer día como el último.
+        const segmentDays = Math.round(
+            (segmentEnd - cursor) / 86400000
         ) + 1;
+
+        const monthDays = getDaysInMonth(year, month);
+
+        const serviceDays = Math.round(
+            (cursor - start) / 86400000
+        );
+
+        const serviceYear =
+            Math.floor(serviceDays / 365.2425) + 1;
 
         const annualRate =
             serviceYear <= 3
                 ? FIRST_YEARS_RATE
                 : ADDITIONAL_YEARS_RATE;
 
-        const nextMonth = addCalendarMonths(currentDate, 1);
-
-        const segmentEnd =
-            nextMonth < finalDate
-                ? nextMonth
-                : finalDate;
-
-        const segmentDays = daysBetween(
-            currentDate,
-            segmentEnd
-        );
-
-        const monthDuration = getDaysInMonth(
-            currentDate.getUTCFullYear(),
-            currentDate.getUTCMonth()
-        );
-
         accumulatedDays +=
             (annualRate / 12) *
-            (segmentDays / monthDuration);
+            (segmentDays / monthDays);
 
         accumulatedDays = Math.min(
             accumulatedDays,
             MAX_DAYS
         );
 
-        currentDate = segmentEnd;
-
-        if (accumulatedDays >= MAX_DAYS) {
-            break;
-        }
+        // Avanzar al día siguiente para no duplicar fechas.
+        cursor = new Date(
+            segmentEnd.getTime() + 86400000
+        );
     }
 
-    return Number(
-        Math.min(accumulatedDays, MAX_DAYS).toFixed(6)
-    );
+    return Number(accumulatedDays.toFixed(6));
 };
 
 async function getIndemnificationTransactions({ employee_benefit_id, transaction }) {

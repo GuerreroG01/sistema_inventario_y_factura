@@ -235,16 +235,8 @@ export const accrueBenefit = async ({
 
 //Descontar días o dinero del saldo (USAGE).
 export const consumeBenefit = async ({
-    employeeBenefitId,
-    businessId,
-    amount,
-    date = null,
-    description = null,
-    referenceType = null,
-    referenceId = null,
-    idempotencyKey = null,
-    createdBy = null,
-    allowNegativeBalance = false,
+    employeeBenefitId, businessId, amount, date = null, description = null, referenceType = null,
+    referenceId = null, idempotencyKey = null, createdBy = null, allowNegativeBalance = false,
 }) => {
     validateBusinessId(businessId);
 
@@ -282,7 +274,14 @@ export const consumeBenefit = async ({
             throw new Error("employee_benefit_insufficient_balance");
         }
 
-        await benefit.update({ balance: balanceAfter }, { transaction });
+        const isFullyConsumed = balanceAfter === 0;
+        await benefit.update(
+            {
+                balance: balanceAfter,
+                status: isFullyConsumed ? "CLOSED" : "ACTIVE",
+            },
+            { transaction }
+        );
 
         const txRecord = await createTransactionRecord(
             {
@@ -378,7 +377,10 @@ export const payBenefit = async ({
         const balanceAfter = 0;
 
         await benefit.update(
-            { balance: balanceAfter },
+            {
+                balance: balanceAfter,
+                status: "CLOSED",
+            },
             { transaction }
         );
 
@@ -415,16 +417,8 @@ export const payBenefit = async ({
 //Corregir el saldo con una justificación (ADJUSTMENT).
 //amount puede ser positivo o negativo.
 export const adjustBenefitBalance = async ({
-    employeeBenefitId,
-    businessId,
-    amount,
-    date = null,
-    description,
-    referenceType = null,
-    referenceId = null,
-    idempotencyKey = null,
-    createdBy = null,
-    allowNegativeBalance = false,
+    employeeBenefitId, businessId, amount, date = null, description, referenceType = null, referenceId = null, idempotencyKey = null,
+    createdBy = null, allowNegativeBalance = false,
 }) => {
     validateBusinessId(businessId);
 

@@ -1,4 +1,4 @@
-import { BenefitRule, BenefitType, BenefitMode, BenefitUnit } from "./BenefitRule";
+import { BenefitRule, BenefitType, BenefitMode, BenefitUnit, BenefitFrequency, BenefitRuleScope } from "./BenefitRule";
 
 export type EmployeeBenefitStatus =
     | "ACTIVE"
@@ -101,7 +101,7 @@ export interface EmployeeBenefitFilters {
     status?: EmployeeBenefitStatus;
     benefit_mode?: BenefitMode;
     unit?: BenefitUnit;
-
+    scope?: BenefitRuleScope;
     from?: string;
     to?: string;
 }
@@ -120,4 +120,22 @@ export interface EmployeeBenefitPagination {
 
 export interface ChangeEmployeeBenefitStatusData {
     status: EmployeeBenefitStatus;
+}
+
+export interface AvailableEmployeeBenefitRule {
+    id: number;
+    type: BenefitType;
+    name: string;
+    description: string | null;
+    benefit_mode: BenefitMode;
+    frequency: BenefitFrequency;
+    unit: BenefitUnit;
+    amount: number | string | null;
+    start_date: string;
+    end_date: string | null;
+}
+
+export interface AvailableEmployeeBenefitRuleFilters {
+    search?: string;
+    date?: string;
 }

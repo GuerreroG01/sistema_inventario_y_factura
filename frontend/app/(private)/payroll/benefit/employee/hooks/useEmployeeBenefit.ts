@@ -34,10 +34,10 @@ export function useEmployeeBenefits(employeeId: number) {
         setError(null);
 
         try {
-            const response = await getEmployeeBenefits(
-                employeeId,
-                filters
-            );
+            const response = await getEmployeeBenefits(employeeId, {
+                ...filters,
+                scope: "GLOBAL",
+            });
 
             setBenefits(response.data);
             setPagination(response.pagination);

@@ -60,7 +60,7 @@ export default function MetricsGrid({
                 type="costsPayroll"
                 label="Costos Totales de Nómina"
                 subLabel="Costos totales de la nómina"
-                value={formatCurrency(metric.employer_costs)}
+                value={formatCurrency(metric.costoNomina)}
                 change={{
                     change: 0,
                     percentage: null,

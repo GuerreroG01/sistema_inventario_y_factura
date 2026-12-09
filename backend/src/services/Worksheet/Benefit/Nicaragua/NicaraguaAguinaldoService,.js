@@ -416,10 +416,7 @@ export async function calculateInitialThirteenthMonthBenefit({
 
     const period = getThirteenthMonthPeriod(calculation_date);
 
-    const periodStartDate =
-        employment.start_date > period.start_date
-            ? employment.start_date
-            : period.start_date;
+    const periodStartDate = employment.start_date;
 
     const periodEndDate =
         employment.end_date &&

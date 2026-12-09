@@ -343,6 +343,5 @@ export function BenefitTransactionTable({
     </div>
   );
 }
-/*En el tema de la reversión hay que tomar en cuenta algo y es que si esta catalogando las reversiones desde el frontend puede ser problematico
-cuando en los movimientos hayan más de una pagina porque no se sabe si hará mapeos correctos de los movimientos ya revertidos
-Hay mucho que revisar en la logica de las reversiones */
+/*En este componente hay que tomar en cuenta que los beneficios ya pagados es decir los ya cerrados tampoco pueden ser revertidos por ahora
+eso no esta controlado. */

@@ -1,4 +1,5 @@
 import * as employeeBenefitService from "../../../services/Worksheet/Benefit/EmployeeBenefitService.js";
+import { getEmployeeBenefitsPaidInPeriod } from "../../../services/Worksheet/Payroll/PayrollCalculationService.js";
 
 const getBusinessId = (req) => {
     return req.businessId || req.user?.business_id;
@@ -92,6 +93,7 @@ export const getEmployeeBenefits = async (req, res, next) => {
             unit,
             from,
             to,
+            scope,
         } = req.query;
 
         const result = await employeeBenefitService.getEmployeeBenefits({
@@ -105,6 +107,7 @@ export const getEmployeeBenefits = async (req, res, next) => {
             unit,
             from,
             to,
+            scope,
         });
 
         return res.status(200).json({
@@ -173,6 +176,96 @@ export const changeEmployeeBenefitStatus = async (req, res, next) => {
             success: true,
             data: benefit,
         });
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const getAvailableEmployeeBenefitRules = async (req, res, next) => {
+    try {
+        const businessId = getBusinessId(req);
+        const { search, date } = req.query;
+
+        const rules = await employeeBenefitService.getAvailableEmployeeBenefitRules({
+            businessId,
+            search,
+            date,
+        });
+
+        return res.status(200).json({
+            success: true,
+            data: rules,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const getEmployeeBenefitsPaid = async (
+    req,
+    res,
+    next
+) => {
+    try {
+        const businessId = getBusinessId(req);
+
+        const {
+            employee_ids,
+            start_date,
+            end_date,
+        } = req.body;
+
+        if (!start_date || !end_date) {
+            return res.status(400).json({
+                success: false,
+                message: "start_date y end_date son obligatorios.",
+            });
+        }
+
+        if (start_date > end_date) {
+            return res.status(400).json({
+                success: false,
+                message: "El rango de fechas no es válido.",
+            });
+        }
+
+        if (!Array.isArray(employee_ids) || employee_ids.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Debes proporcionar al menos un empleado.",
+            });
+        }
+
+        const employeeIds = employee_ids.map(Number);
+
+        if (
+            employeeIds.some(
+                (id) => !Number.isInteger(id) || id <= 0
+            )
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Los IDs de empleados no son válidos.",
+            });
+        }
+
+        const result = await getEmployeeBenefitsPaidInPeriod({
+            employeeIds,
+            businessId,
+            startDate: start_date,
+            endDate: end_date,
+        });
+
+        return res.status(200).json({
+            success: true,
+            period: {
+                start_date,
+                end_date,
+            },
+            totalEmployees: result.size,
+            data: Object.fromEntries(result),
+        });
+
     } catch (error) {
         next(error);
     }

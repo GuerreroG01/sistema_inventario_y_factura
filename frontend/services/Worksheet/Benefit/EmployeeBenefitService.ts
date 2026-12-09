@@ -3,6 +3,7 @@ import api from "../../api";
 import { EmployeeBenefit, CreateEmployeeBenefitData, UpdateEmployeeBenefitData,
     AssignBenefitRuleData, BulkAssignBenefitRuleData, BulkAssignResult,
     EmployeeBenefitFilters, EmployeeBenefitPagination, ChangeEmployeeBenefitStatusData,
+    AvailableEmployeeBenefitRuleFilters, AvailableEmployeeBenefitRule
 } from "@/types/worksheet/benefit/EmployeeBenefit";
 
 const getErrorMessage = (error: any, fallback: string): string => {
@@ -158,6 +159,28 @@ export async function changeEmployeeBenefitStatus(
             getErrorMessage(
                 error,
                 "Error al cambiar el estado del beneficio"
+            )
+        );
+    }
+}
+
+export async function getAvailableEmployeeBenefitRules(
+    filters?: AvailableEmployeeBenefitRuleFilters
+): Promise<AvailableEmployeeBenefitRule[]> {
+    try {
+        const { data } = await api.get<{
+            success: boolean;
+            data: AvailableEmployeeBenefitRule[];
+        }>("/benefit-employee/available-benefits", {
+            params: filters,
+        });
+
+        return data.data;
+    } catch (error: any) {
+        throw new Error(
+            getErrorMessage(
+                error,
+                "Error al obtener los beneficios disponibles"
             )
         );
     }

@@ -3,6 +3,7 @@ import sequelize from "../../../config/database.js";
 import Employee from "../../../models/Worksheet/Employee/Employee.js";
 import EmployeeBenefit from "../../../models/Worksheet/Benefits/EmployeeBenefits.js";
 import BenefitRule from "../../../models/Worksheet/Benefits/BenefitRule.js";
+import EmployeeBenefitTransaction from "../../../models/Worksheet/Benefits/EmployeeBenefitTransaction.js";
 import { 
     BENEFIT_TYPES, BENEFIT_MODES, BENEFIT_UNITS, EMPLOYEE_BENEFIT_STATUSES
 } from "../../../constants/benefitRule.js";
@@ -195,34 +196,61 @@ export const createEmployeeBenefit = async (data, businessId) => {
 };
 
 export const assignBenefitRuleToEmployee = async ({
-    benefitRuleId, employeeId, businessId, startDate = null, endDate = null,
-    initialBalance = null
+    benefitRuleId, employeeId, businessId, startDate = null, endDate = null, initialBalance = null, createdBy = null,
 }) => {
     validateBusinessId(businessId);
 
-    if (!benefitRuleId || !Number.isInteger(Number(benefitRuleId)) || Number(benefitRuleId) <= 0) {
+    if ( !benefitRuleId || !Number.isInteger(Number(benefitRuleId)) || Number(benefitRuleId) <= 0) {
         throw new Error("benefit_rule_invalid_id");
     }
-    if (!employeeId || !Number.isInteger(Number(employeeId)) || Number(employeeId) <= 0) {
+
+    if ( !employeeId || !Number.isInteger(Number(employeeId)) || Number(employeeId) <= 0 ) {
         throw new Error("employee_benefit_invalid_employee_id");
     }
 
-    await assertEmployeeExistsInBusiness(employeeId, businessId);
+    const assignmentDate = startDate || new Date().toISOString().slice(0, 10);
+
+    if (!isValidDate(assignmentDate)) {
+        throw new Error("employee_benefit_invalid_start_date");
+    }
+
+    if (endDate && !isValidDate(endDate)) {
+        throw new Error("employee_benefit_invalid_end_date");
+    }
+
+    if (endDate && endDate < assignmentDate) {
+        throw new Error("employee_benefit_invalid_date_range");
+    }
 
     const transaction = await sequelize.transaction();
+
     try {
+        await assertEmployeeExistsInBusiness(
+            employeeId,
+            businessId,
+            transaction
+        );
+
         const rule = await BenefitRule.findOne({
             where: {
                 id: Number(benefitRuleId),
                 business_id: Number(businessId),
+                scope: "EMPLOYEE",
                 is_active: true,
+                start_date: {
+                    [Op.lte]: assignmentDate,
+                },
+                [Op.or]: [
+                    { end_date: null },
+                    { end_date: { [Op.gte]: assignmentDate } },
+                ],
             },
             transaction,
             lock: transaction.LOCK.UPDATE,
         });
 
         if (!rule) {
-            throw new Error("benefit_rule_not_found_or_inactive");
+            throw new Error("benefit_rule_not_available");
         }
 
         const existing = await EmployeeBenefit.findOne({
@@ -239,21 +267,64 @@ export const assignBenefitRuleToEmployee = async ({
             throw new Error("employee_benefit_already_assigned");
         }
 
+        const amount = rule.amount === null
+            ? null
+            : Number(rule.amount);
+
+        if ( rule.benefit_mode === "ONE_TIME" && (amount === null || amount <= 0) ) {
+            throw new Error("benefit_rule_invalid_one_time_amount");
+        }
+
+        if (initialBalance !== null) {
+            const parsedBalance = Number(initialBalance);
+
+            if (!Number.isFinite(parsedBalance) || parsedBalance < 0) {
+                throw new Error("employee_benefit_invalid_balance");
+            }
+        }
+
+        const initialAmount =
+            initialBalance !== null
+                ? Number(initialBalance)
+                : rule.benefit_mode === "ONE_TIME"
+                    ? amount
+                    : 0;
+
         const benefit = await EmployeeBenefit.create(
             {
                 employee_id: Number(employeeId),
                 business_id: Number(businessId),
-                benefit_rule_id: Number(benefitRuleId),
+                benefit_rule_id: rule.id,
                 type: rule.type,
                 benefit_mode: rule.benefit_mode,
-                balance: initialBalance !== null ? Number(initialBalance) : (rule.amount ?? 0),
+                balance: initialAmount,
                 unit: rule.unit,
                 status: "ACTIVE",
-                start_date: startDate || rule.start_date,
+                start_date: assignmentDate,
                 end_date: endDate || rule.end_date,
             },
             { transaction }
         );
+
+        if (initialAmount > 0) {
+            await EmployeeBenefitTransaction.create(
+                {
+                    employee_benefit_id: benefit.id,
+                    transaction_type: "ACCRUAL",
+                    amount: initialAmount,
+                    balance_before: 0,
+                    balance_after: initialAmount,
+                    date: assignmentDate,
+                    reference_type: "BENEFIT_ASSIGNMENT",
+                    reference_id: benefit.id,
+                    idempotency_key:
+                        `BENEFIT_ASSIGNMENT_${benefit.id}`,
+                    description: `Asignación inicial: ${rule.name}`,
+                    created_by: createdBy,
+                },
+                { transaction }
+            );
+        }
 
         await transaction.commit();
         return benefit;
@@ -366,8 +437,7 @@ export const bulkAssignBenefitRule = async ({
 };
 
 export const getEmployeeBenefits = async ({
-    employeeId, businessId, page = 1, limit = 10, type, status, benefitMode,
-    unit, from, to
+    employeeId, businessId, page = 1, limit = 10, type, status, benefitMode, unit, from, to, scope
 } = {}) => {
     validateBusinessId(businessId);
 
@@ -423,6 +493,12 @@ export const getEmployeeBenefits = async ({
         where.unit = unit;
     }
 
+    const validScopes = ["GLOBAL", "EMPLOYEE"];
+
+    if (scope && !validScopes.includes(scope)) {
+        throw new Error("employee_benefit_invalid_scope");
+    }
+
     if (from && !isValidDate(from)) {
         throw new Error("employee_benefit_invalid_from_date");
     }
@@ -458,8 +534,13 @@ export const getEmployeeBenefits = async ({
             {
                 model: BenefitRule,
                 as: "rule",
-                attributes: ["name"],
-                required: false,
+                attributes: ["name", "scope"],
+                required: scope ? true : false,
+                ...(scope && {
+                    where: {
+                        scope,
+                    },
+                }),
             },
         ],
     });
@@ -468,6 +549,7 @@ export const getEmployeeBenefits = async ({
         id: benefit.id,
         type: benefit.type,
         name: benefit.rule?.name ?? benefit.type,
+        scope: benefit.rule?.scope ?? null,
         benefit_mode: benefit.benefit_mode,
         balance: benefit.balance,
         unit: benefit.unit,
@@ -592,6 +674,81 @@ export const changeEmployeeBenefitStatus = async ({id, businessId, status}) => {
         }
 
         await benefit.update({ status }, { transaction });
+        await transaction.commit();
+        return benefit;
+    } catch (error) {
+        await transaction.rollback();
+        throw error;
+    }
+};
+
+export const getAvailableEmployeeBenefitRules = async ({ businessId, search, date = new Date().toISOString().slice(0, 10) } = {}) => {
+    validateBusinessId(businessId);
+
+    if (!isValidDate(date)) {
+        throw new Error("benefit_rule_invalid_calculation_date");
+    }
+
+    const where = {
+        business_id: Number(businessId),
+        scope: "EMPLOYEE",
+        is_active: true,
+        start_date: {
+            [Op.lte]: date,
+        },
+        [Op.or]: [
+            { end_date: null },
+            { end_date: { [Op.gte]: date } },
+        ],
+    };
+
+    if (search?.trim()) {
+        where.name = {
+            [Op.iLike]: `%${search.trim()}%`,
+        };
+    }
+
+    return BenefitRule.findAll({
+        where,
+        attributes: [
+            "id",
+            "type",
+            "name",
+            "description",
+            "benefit_mode",
+            "frequency",
+            "unit",
+            "amount",
+            "start_date",
+            "end_date",
+        ],
+        order: [["name", "ASC"]],
+        limit: 20,
+    });
+};
+
+export const deactivateEmployeeBenefit = async ({ id, businessId }) => {
+    validateBusinessId(businessId);
+
+    if (!id || !Number.isInteger(Number(id)) || Number(id) <= 0) {
+        throw new Error("employee_benefit_invalid_id");
+    }
+
+    const transaction = await sequelize.transaction();
+
+    try {
+        const benefit = await findEmployeeBenefit({
+            id,
+            businessId,
+            transaction,
+            lock: true,
+        });
+
+        if (benefit.status === "CLOSED") {
+            throw new Error("employee_benefit_already_closed");
+        }
+        benefit.status = "CLOSED";
+        await benefit.save({ transaction });
         await transaction.commit();
         return benefit;
     } catch (error) {

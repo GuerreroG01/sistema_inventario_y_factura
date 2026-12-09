@@ -511,40 +511,58 @@ export function EmployeeBenefits({ employeeId, businessId }: Props) {
 
     return (
         <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <button
-                type="button"
-                onClick={() => setIsOpen((prev) => !prev)}
-                className="flex w-full items-center justify-between p-6 text-left transition-colors hover:bg-slate-50/60"
-                aria-expanded={isOpen}
-            >
-                <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between gap-3 p-6 transition-colors hover:bg-slate-50/60">
+                <button
+                    type="button"
+                    onClick={() => setIsOpen((prev) => !prev)}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    aria-expanded={isOpen}
+                >
                     <div className="rounded-xl bg-violet-50 p-2 text-violet-600">
                         <Gift className="h-5 w-5" />
                     </div>
 
-                    <div>
+                    <div className="min-w-0">
                         <h3 className="text-base font-bold text-slate-900">
-                        Beneficios del empleado
+                            Beneficios del empleado
                         </h3>
 
                         <p className="mt-0.5 text-xs text-slate-500">
-                        Beneficios asignados y saldos disponibles.
+                            Beneficios asignados y saldos disponibles.
                         </p>
                     </div>
 
                     {!loading && (
                         <span className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-bold text-violet-700">
-                        {benefits.length}
+                            {benefits.length}
                         </span>
                     )}
-                </div>
-                <ChevronDown
-                    className={`h-5 w-5 shrink-0 text-slate-400 transition-transform duration-200 ${
-                        isOpen ? "rotate-180" : ""
-                    }`}
-                />
-            </button>
 
+                    <ChevronDown
+                        className={`h-5 w-5 shrink-0 text-slate-400 transition-transform duration-200 ${
+                            isOpen ? "rotate-180" : ""
+                        }`}
+                    />
+                </button>
+                <button
+                    type="button"
+                    onClick={() =>
+                        router.push(
+                            `/payroll/benefit/special/${employeeId}`
+                        )
+                    }
+                    className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-bold text-violet-700 transition-colors hover:bg-violet-100"
+                >
+                    <Gift className="h-4 w-4" />
+
+                    <span className="hidden sm:inline">
+                        Asignaciones especiales
+                    </span>
+
+                    <ExternalLink className="h-3.5 w-3.5" />
+                </button>
+
+            </div>
             <div
                 className={`grid transition-all duration-300 ease-in-out ${
                 isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
