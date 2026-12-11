@@ -13,6 +13,8 @@ export function useSalary(employeeId: number) {
     const [payroll, setPayroll] = useState<EmployeeNIPayroll | null>(null);
     const [loading, setLoading] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
+    const [loadingCreate, setLoadingCreate] = useState(false);
+    const [createError, setCreateError] = useState<string | null>(null);
 
     const fetchSalaryHistory = useCallback(async () => {
         try {
@@ -94,24 +96,55 @@ export function useSalary(employeeId: number) {
         }
     }, [employeeId]);
 
-    const createSalary = async ( salary: CreateSalaryData ): Promise<EmployeeSalaryHistory> => {
+    const refreshSalaryData = useCallback(async () => {
         try {
             setError(null);
-            const newSalary = await create(employeeId, salary);
 
-            setSalaryHistory(current => [
-                ...current,
-                newSalary
+            const [
+                history,
+                current,
+                payrollData
+            ] = await Promise.all([
+                getSalaryHistory(employeeId),
+                getCurrentSalary(employeeId),
+                calculateEmployeePayroll(employeeId)
             ]);
-            setCurrentSalary(newSalary);
+
+            setSalaryHistory(history);
+            setCurrentSalary(current);
+            setPayroll(payrollData);
+
+        } catch (error) {
+            const message =
+                error instanceof Error
+                    ? error.message
+                    : "Error al actualizar información salarial";
+
+            setError(message);
+            throw error;
+        }
+    }, [employeeId]);
+
+    const createSalary = async (
+        salary: CreateSalaryData
+    ): Promise<EmployeeSalaryHistory> => {
+        try {
+            setLoadingCreate(true);
+            setCreateError(null);
+
+            const newSalary = await create(employeeId, salary);
+            await refreshSalaryData();
             return newSalary;
         } catch (error) {
             const message =
                 error instanceof Error
                     ? error.message
                     : "Error al crear salario";
-            setError(message);
+
+            setCreateError(message);
             throw error;
+        } finally {
+            setLoadingCreate(false);
         }
     };
 
@@ -132,29 +165,47 @@ export function useSalary(employeeId: number) {
         }
     };
 
-    const changeSalary = async ( salary: ChangeSalaryData ): Promise<EmployeeSalaryHistory> => {
+    const changeSalary = async (
+        salary: ChangeSalaryData
+    ): Promise<EmployeeSalaryHistory> => {
         try {
             setError(null);
-            const updatedSalary =
-                await change(
-                    employeeId,
-                    salary
-                );
+            setLoading(true);
+
+            const updatedSalary = await change(
+                employeeId,
+                salary
+            );
+
             setSalaryHistory(current => [
                 ...current,
                 updatedSalary
             ]);
+
             setCurrentSalary(updatedSalary);
+
+            const payrollData = await calculateEmployeePayroll(employeeId);
+
+            setPayroll(payrollData);
+
             return updatedSalary;
+
         } catch (error) {
             const message =
                 error instanceof Error
                     ? error.message
                     : "Error al cambiar salario";
+
             setError(message);
             throw error;
+
+        } finally {
+            setLoading(false);
         }
     };
+    const clearCreateError = useCallback(() => {
+        setCreateError(null);
+    }, []);
 
     useEffect(() => {
         const loadData = async () => {
@@ -189,6 +240,6 @@ export function useSalary(employeeId: number) {
 
     return {
         salaryHistory, currentSalary, payroll, loading, error, fetchSalary, fetchSalaryHistory, fetchCurrentSalary,
-        fetchPayroll, createSalary, getSalaryAt, changeSalary
+        fetchPayroll, createSalary, getSalaryAt, changeSalary, loadingCreate, createError, clearCreateError
     };
 }

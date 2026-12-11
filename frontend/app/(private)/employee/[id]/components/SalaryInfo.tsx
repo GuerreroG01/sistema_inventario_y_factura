@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { CircleDollarSign, Plus } from "lucide-react";
 import { useSalary } from "../../hooks/useSalary";
-import { useCreateSalary } from "../hooks/useCreateSalary";
 import { EmployeeInfoSkeleton } from "./EmployeeInfoSkeleton";
 import { CurrentSalary } from "./CurrentSalary";
 import { SalaryHistory } from "./SalaryHistory";
@@ -16,14 +15,14 @@ type SalaryInfoProps = {
 export default function SalaryInfo({ employeeId }: SalaryInfoProps) {
     const [isSalaryModalOpen, setIsSalaryModalOpen] = useState(false);
 
-    const { currentSalary, salaryHistory, payroll, loading, error, fetchSalary } = useSalary(employeeId);
-    const { 
-        createSalary, loading: loadingCreate, error: createError, clearError: clearCreateError
-    } = useCreateSalary(employeeId);
+    const {
+        currentSalary, salaryHistory, payroll, loading, error, fetchSalary, createSalary, loadingCreate, createError, clearCreateError
+    } = useSalary(employeeId);
 
-    const handleCreateSalary = async ( data: Parameters<typeof createSalary>[0] ) => {
+    const handleCreateSalary = async (
+        data: Parameters<typeof createSalary>[0]
+    ) => {
         await createSalary(data);
-        await fetchSalary();
         setIsSalaryModalOpen(false);
     };
 
@@ -161,5 +160,3 @@ export default function SalaryInfo({ employeeId }: SalaryInfoProps) {
         </div>
     );
 }
-/* Falta ver si hay errores para mostrar el modalError en el otro modal de Employment y ver si talves se corrige ese desface
-aparente al cerrar el modalError en el modal de salario que es solo con ese componente que ocurre eso con los demás funciona bien */
