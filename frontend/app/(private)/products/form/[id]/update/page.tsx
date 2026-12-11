@@ -13,7 +13,7 @@ export default function EditProductPage() {
 
     const {
         formData, updateField, updateUnitField, addUnit, removeUnit, restoreUnit, submit,
-        submitWithStockReason, isSubmitting, loadingProduct,
+        submitWithStockReason, isSubmitting, loadingProduct, submitError, clearSubmitError
     } = useProductForm({ productId });
 
     const [showStockReasonModal, setShowStockReasonModal] =
@@ -76,6 +76,8 @@ export default function EditProductPage() {
                 onSubmit={handleSubmit}
                 onCancel={() => router.back()}
                 isSubmitting={isSubmitting}
+                submitError={submitError}
+                clearSubmitError={clearSubmitError}
                 isEditMode={true}
             />
 
