@@ -7,6 +7,7 @@ import { Tag, QrCode, Layers, DollarSign, TrendingUp, Package, Scale, Calendar, 
 import type { ProductForm as ProductFormType, ProductUnitForm } from "../hooks/useProductForm";
 import PromotionPopover from "./PromotionPopover";
 import { useAuth } from "@/app/(public)/auth/login/hooks/useAuth";
+import ModalError from "@/components/ModalError";
 
 type Props = {
     formData: ProductFormType;
@@ -34,10 +35,13 @@ type Props = {
 
     isSubmitting: boolean;
     isEditMode: boolean;
+
+    submitError: string | null;
+    clearSubmitError: () => void;
 };
 
 export default function ProductForm({
-    formData, updateField, updateUnitField, addUnit, removeUnit, restoreUnit, onSubmit, onCancel, isSubmitting, isEditMode,
+    formData, updateField, updateUnitField, addUnit, removeUnit, restoreUnit, onSubmit, onCancel, isSubmitting, isEditMode, submitError, clearSubmitError
 }: Props) {
     const { user } = useAuth();
     const showBranchName = isEditMode && (user?.Rol === "superAdmin" || user?.Rol === "admin");
@@ -987,6 +991,12 @@ export default function ProductForm({
                         </button>
                     </div>
                 </div>
+                <ModalError
+                    open={Boolean(submitError)}
+                    message={submitError ?? ""}
+                    title="Error al guardar producto"
+                    onClose={clearSubmitError}
+                />
             </div>
         </form>
     );

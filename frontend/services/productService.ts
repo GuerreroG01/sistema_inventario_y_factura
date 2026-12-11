@@ -46,8 +46,7 @@ export async function createProduct(product: CreateProduct): Promise<Product> {
     );
     return data;
   } catch (error: any) {
-    const message =
-      error?.response?.data?.message || error?.message || "Error al crear producto";
+    const message = error?.response?.data?.message || error?.message || "Error al crear producto";
     throw new Error(message);
   }
 }

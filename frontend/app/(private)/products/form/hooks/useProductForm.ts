@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { getProduct, createProduct, updateProduct } from "@/services/productService";
 import { Product, CreateProduct, UpdateProduct } from "@/types/product";
 
@@ -95,10 +95,12 @@ export function useProductForm({ productId }: Props) {
     );
 
     const [product, setProduct] = useState<Product | null>(null);
+    const [submitError, setSubmitError] = useState<string | null>(null);
+    const [loadingProduct, setLoadingProduct] = useState(false);
 
-    const [loadingProduct, setLoadingProduct] =
-        useState(false);
-
+    const clearSubmitError = useCallback(() => {
+        setSubmitError(null);
+    }, []);
     const [formData, setFormData] =
         useState<ProductForm>(
             initialFormState(today)
@@ -383,7 +385,7 @@ export function useProductForm({ productId }: Props) {
 
     const submit = async (): Promise<SubmitResult> => {
         setIsSubmitting(true);
-
+        setSubmitError(null);
         try {
             const { productData, units } = buildPayload();
 
@@ -469,6 +471,7 @@ export function useProductForm({ productId }: Props) {
             );
 
             if (!res.ok) {
+                setSubmitError(res.message);
                 return {
                     success: false,
                     message: res.message,
@@ -485,11 +488,14 @@ export function useProductForm({ productId }: Props) {
                 error
             );
 
+            const message =
+                error?.message ?? "Error inesperado";
+
+            setSubmitError(message);
+
             return {
                 success: false,
-                message:
-                    error?.message ??
-                    "Error inesperado",
+                message,
             };
         } finally {
             setIsSubmitting(false);
@@ -586,6 +592,6 @@ export function useProductForm({ productId }: Props) {
 
     return {
         product, formData, updateField, addUnit, removeUnit, restoreUnit, updateUnitField, setFormData,
-        reset, submit, submitWithStockReason, isSubmitting, isEditMode, loadingProduct
+        reset, submit, submitWithStockReason, isSubmitting, isEditMode, loadingProduct, submitError, clearSubmitError
     };
 }

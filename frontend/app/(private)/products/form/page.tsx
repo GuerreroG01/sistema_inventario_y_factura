@@ -10,7 +10,7 @@ export default function NewProductPage() {
 
     const {
         formData, updateField, updateUnitField, addUnit, removeUnit, restoreUnit, submit,
-        isSubmitting,
+        isSubmitting, submitError, clearSubmitError
     } = useProductForm({});
 
     const handleSubmit = async ( e: React.FormEvent<HTMLFormElement> ) => {
@@ -37,6 +37,8 @@ export default function NewProductPage() {
                 onCancel={() => router.back()}
                 isSubmitting={isSubmitting}
                 isEditMode={false}
+                submitError={submitError}
+                clearSubmitError={clearSubmitError}
             />
         </div>
     );
